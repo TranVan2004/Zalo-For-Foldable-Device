@@ -8,9 +8,12 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.MutableContextWrapper
+import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
 import android.view.ViewGroup
 import android.webkit.*
 import android.widget.Toast
@@ -26,12 +29,14 @@ object WebViewManager {
     private var webView: WebView? = null
     private var contextWrapper: MutableContextWrapper? = null
     private var notifIdCounter = 1000
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     var isAppInForeground: Boolean = false
     var isBackgroundModeEnabled: Boolean = true
     var currentZoomPercent: Int = 100
 
     var onShowFileChooserCallback: ((ValueCallback<Array<Uri>>, WebChromeClient.FileChooserParams) -> Boolean)? = null
+    var onSidebarColorCallback: ((Int) -> Unit)? = null
 
     @SuppressLint("SetJavaScriptEnabled")
     fun getOrCreateWebView(appContext: Context): WebView {
@@ -73,6 +78,7 @@ object WebViewManager {
                     super.onPageFinished(view, url)
                     CookieManager.getInstance().flush()
                     injectNotificationBridge(view)
+                    injectSeamlessBarScript(view)
                     applyZoom(currentZoomPercent)
                 }
 
@@ -154,6 +160,9 @@ object WebViewManager {
         container.addView(wv)
         wv.onResume()
         wv.resumeTimers()
+        wv.postDelayed({
+            wv.evaluateJavascript("window.__zaloUpdateCorner && window.__zaloUpdateCorner();", null)
+        }, 150)
     }
 
     fun detachFromActivity(appContext: Context) {
@@ -169,7 +178,10 @@ object WebViewManager {
     fun applyZoom(percent: Int) {
         currentZoomPercent = percent.coerceIn(60, 150)
         val scale = currentZoomPercent / 100.0
-        webView?.evaluateJavascript("document.body.style.zoom = '$scale';", null)
+        webView?.evaluateJavascript(
+            "document.body.style.zoom = '" + scale + "'; setTimeout(function(){ window.__zaloUpdateCorner && window.__zaloUpdateCorner(); }, 60);",
+            null
+        )
     }
 
     fun reload() {
@@ -199,6 +211,106 @@ object WebViewManager {
                     if (cb) cb('granted');
                     return Promise.resolve('granted');
                 };
+            })();
+        """.trimIndent()
+        view?.evaluateJavascript(js, null)
+    }
+
+    private fun injectSeamlessBarScript(view: WebView?) {
+        val js = """
+            (function() {
+                var svgNS = 'http://www.w3.org/2000/svg';
+                var cornerId = '__zalo_seamless_corner';
+                var observedTab = null;
+                var resizeObs = null;
+                var attempts = 0;
+
+                function isVisibleColor(bg) {
+                    if (!bg || bg === 'transparent' || bg === 'rgba(0, 0, 0, 0)') return false;
+                    if (bg.indexOf('rgba') === 0) {
+                        var m = bg.match(/rgba\([^,]+,[^,]+,[^,]+,\s*([0-9.]+)\)/);
+                        if (m && parseFloat(m[1]) < 0.9) return false;
+                    }
+                    return true;
+                }
+
+                function findSidebar() {
+                    var tab = document.getElementById('main-tab');
+                    if (tab) return tab;
+                    var el = document.elementFromPoint(10, Math.floor(window.innerHeight / 2));
+                    while (el && el !== document.body && el !== document.documentElement) {
+                        var rect = el.getBoundingClientRect();
+                        var bg = getComputedStyle(el).backgroundColor;
+                        if (rect.left <= 4 && rect.width >= 40 && rect.width <= 120 && rect.height >= window.innerHeight * 0.6 && isVisibleColor(bg)) {
+                            return el;
+                        }
+                        el = el.parentElement;
+                    }
+                    return null;
+                }
+
+                function ensureCorner(color) {
+                    var corner = document.getElementById(cornerId);
+                    if (!corner) {
+                        corner = document.createElementNS(svgNS, 'svg');
+                        corner.setAttribute('id', cornerId);
+                        corner.setAttribute('viewBox', '0 0 14 14');
+                        corner.style.position = 'fixed';
+                        corner.style.top = '-0.5px';
+                        corner.style.width = '14.5px';
+                        corner.style.height = '14.5px';
+                        corner.style.pointerEvents = 'none';
+                        corner.style.zIndex = '50';
+                        corner.style.display = 'block';
+                        var path = document.createElementNS(svgNS, 'path');
+                        path.setAttribute('d', 'M0,0 L14,0 A14,14 0 0,0 0,14 Z');
+                        corner.appendChild(path);
+                        document.documentElement.appendChild(corner);
+                    }
+                    var p = corner.firstChild;
+                    if (p) p.setAttribute('fill', color);
+                    return corner;
+                }
+
+                function updateCorner() {
+                    var tab = findSidebar();
+                    if (!tab) return false;
+
+                    var bg = getComputedStyle(tab).backgroundColor;
+                    if (!isVisibleColor(bg)) return false;
+
+                    if (window.AndroidBridge && window.AndroidBridge.onSidebarColorChanged) {
+                        window.AndroidBridge.onSidebarColorChanged(bg);
+                    }
+
+                    var rect = tab.getBoundingClientRect();
+                    var corner = ensureCorner(bg);
+                    corner.style.left = (rect.right - 0.5) + 'px';
+
+                    if (observedTab !== tab && window.ResizeObserver) {
+                        observedTab = tab;
+                        if (resizeObs) resizeObs.disconnect();
+                        resizeObs = new ResizeObserver(function() { updateCorner(); });
+                        resizeObs.observe(tab);
+                    }
+                    return true;
+                }
+
+                window.__zaloUpdateCorner = updateCorner;
+
+                if (!window.__zaloCornerResizeBound) {
+                    window.__zaloCornerResizeBound = true;
+                    window.addEventListener('resize', function() { updateCorner(); });
+                }
+
+                function poll() {
+                    attempts++;
+                    var ok = updateCorner();
+                    if (!ok && attempts < 18) {
+                        setTimeout(poll, 700);
+                    }
+                }
+                poll();
             })();
         """.trimIndent()
         view?.evaluateJavascript(js, null)
@@ -243,6 +355,16 @@ object WebViewManager {
 
             val nm = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             nm.notify(notifIdCounter++, notification)
+        }
+
+        @JavascriptInterface
+        fun onSidebarColorChanged(rgbCss: String) {
+            val match = Regex("rgba?\\((\\d+),\\s*(\\d+),\\s*(\\d+)").find(rgbCss) ?: return
+            val r = match.groupValues[1].toIntOrNull() ?: return
+            val g = match.groupValues[2].toIntOrNull() ?: return
+            val b = match.groupValues[3].toIntOrNull() ?: return
+            val color = Color.rgb(r, g, b)
+            mainHandler.post { onSidebarColorCallback?.invoke(color) }
         }
     }
 }
