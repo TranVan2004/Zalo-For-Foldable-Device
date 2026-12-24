@@ -5,19 +5,19 @@
     android:orientation="vertical"
     android:background="#FFFFFF">
 
-    <!-- Nền xanh nối liền thanh trạng thái với cột menu Zalo bên trái -->
+    <!-- Thanh trạng thái xanh đậm hơn cột menu 18% -->
     <View
         android:id="@+id/statusBarSpacer"
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:background="#005AE0" />
+        android:background="#0249B8" />
 
     <FrameLayout
         android:id="@+id/webViewContainer"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
-        android:background="#005AE0" />
+        android:background="#035AE1" />
 
     <!-- Giữ nền trắng cho thanh điều hướng và vùng bàn phím phía dưới -->
     <View
