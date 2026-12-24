@@ -221,6 +221,7 @@ object WebViewManager {
             (function() {
                 var svgNS = 'http://www.w3.org/2000/svg';
                 var cornerId = '__zalo_seamless_corner';
+                var topLineId = '__zalo_seamless_topline';
                 var observedTab = null;
                 var resizeObs = null;
                 var attempts = 0;
@@ -249,21 +250,41 @@ object WebViewManager {
                     return null;
                 }
 
+                function ensureTopLine(color) {
+                    var line = document.getElementById(topLineId);
+                    if (!line) {
+                        line = document.createElement('div');
+                        line.setAttribute('id', topLineId);
+                        line.style.position = 'fixed';
+                        line.style.top = '0';
+                        line.style.left = '0';
+                        line.style.right = '0';
+                        line.style.height = '1px';
+                        line.style.pointerEvents = 'none';
+                        line.style.zIndex = '49';
+                        document.documentElement.appendChild(line);
+                    }
+                    line.style.backgroundColor = color;
+                    return line;
+                }
+
                 function ensureCorner(color) {
                     var corner = document.getElementById(cornerId);
                     if (!corner) {
                         corner = document.createElementNS(svgNS, 'svg');
                         corner.setAttribute('id', cornerId);
-                        corner.setAttribute('viewBox', '0 0 14 14');
+                        corner.setAttribute('viewBox', '-1.5 -1 29.5 29');
+                        corner.setAttribute('shape-rendering', 'geometricPrecision');
                         corner.style.position = 'fixed';
-                        corner.style.top = '-0.5px';
-                        corner.style.width = '14.5px';
-                        corner.style.height = '14.5px';
+                        corner.style.top = '-1px';
+                        corner.style.width = '29.5px';
+                        corner.style.height = '29px';
                         corner.style.pointerEvents = 'none';
                         corner.style.zIndex = '50';
                         corner.style.display = 'block';
                         var path = document.createElementNS(svgNS, 'path');
-                        path.setAttribute('d', 'M0,0 L14,0 A14,14 0 0,0 0,14 Z');
+                        // Đường cong Cubic Bezier kiểu squircle (mềm mại, không gắt như cung tròn)
+                        path.setAttribute('d', 'M-1.5,-1 L28,-1 L28,0 C10,0 0,10 0,28 L-1.5,28 Z');
                         corner.appendChild(path);
                         document.documentElement.appendChild(corner);
                     }
@@ -283,9 +304,10 @@ object WebViewManager {
                         window.AndroidBridge.onSidebarColorChanged(bg);
                     }
 
+                    ensureTopLine(bg);
                     var rect = tab.getBoundingClientRect();
                     var corner = ensureCorner(bg);
-                    corner.style.left = (rect.right - 0.5) + 'px';
+                    corner.style.left = (rect.right - 1.5) + 'px';
 
                     if (observedTab !== tab && window.ResizeObserver) {
                         observedTab = tab;
