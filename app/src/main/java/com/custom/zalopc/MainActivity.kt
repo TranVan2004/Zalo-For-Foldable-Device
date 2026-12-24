@@ -79,16 +79,29 @@ class MainActivity : AppCompatActivity() {
         setupBackNavigation()
 
         WebViewManager.onSidebarColorCallback = { color ->
-            statusBarSpacer.setBackgroundColor(color)
+            val statusBarColor = if (ColorUtils.calculateLuminance(color) > 0.5) {
+                color
+            } else {
+                // Đổi 0.82f thành 1.0f nếu muốn thanh trạng thái trùng y hệt màu cột menu
+                darkenColor(color, 0.82f)
+            }
+            statusBarSpacer.setBackgroundColor(statusBarColor)
             webViewContainer.setBackgroundColor(color)
-            // Tự đổi màu chữ/icon thanh trạng thái tùy độ sáng nền
-            insetsController.isAppearanceLightStatusBars = ColorUtils.calculateLuminance(color) > 0.5
+            insetsController.isAppearanceLightStatusBars =
+                ColorUtils.calculateLuminance(statusBarColor) > 0.5
         }
 
         WebViewManager.attachToActivity(this, webViewContainer)
 
         requestNotificationPermissionAndStartService()
         requestIgnoreBatteryOptimization()
+    }
+
+    private fun darkenColor(color: Int, factor: Float = 0.82f): Int {
+        val r = (Color.red(color) * factor).toInt().coerceIn(0, 255)
+        val g = (Color.green(color) * factor).toInt().coerceIn(0, 255)
+        val b = (Color.blue(color) * factor).toInt().coerceIn(0, 255)
+        return Color.rgb(r, g, b)
     }
 
     private fun setupSystemBarInsets() {
