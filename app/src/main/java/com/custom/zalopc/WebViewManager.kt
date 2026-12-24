@@ -78,7 +78,7 @@ object WebViewManager {
                     super.onPageFinished(view, url)
                     CookieManager.getInstance().flush()
                     injectNotificationBridge(view)
-                    injectSeamlessBarScript(view)
+                    injectSidebarColorScript(view)
                     applyZoom(currentZoomPercent)
                 }
 
@@ -161,7 +161,7 @@ object WebViewManager {
         wv.onResume()
         wv.resumeTimers()
         wv.postDelayed({
-            wv.evaluateJavascript("window.__zaloUpdateCorner && window.__zaloUpdateCorner();", null)
+            wv.evaluateJavascript("window.__zaloDetectSidebarColor && window.__zaloDetectSidebarColor();", null)
         }, 150)
     }
 
@@ -178,10 +178,7 @@ object WebViewManager {
     fun applyZoom(percent: Int) {
         currentZoomPercent = percent.coerceIn(60, 150)
         val scale = currentZoomPercent / 100.0
-        webView?.evaluateJavascript(
-            "document.body.style.zoom = '" + scale + "'; setTimeout(function(){ window.__zaloUpdateCorner && window.__zaloUpdateCorner(); }, 60);",
-            null
-        )
+        webView?.evaluateJavascript("document.body.style.zoom = '$scale';", null)
     }
 
     fun reload() {
@@ -216,14 +213,9 @@ object WebViewManager {
         view?.evaluateJavascript(js, null)
     }
 
-    private fun injectSeamlessBarScript(view: WebView?) {
+    private fun injectSidebarColorScript(view: WebView?) {
         val js = """
             (function() {
-                var svgNS = 'http://www.w3.org/2000/svg';
-                var cornerId = '__zalo_seamless_corner';
-                var topLineId = '__zalo_seamless_topline';
-                var observedTab = null;
-                var resizeObs = null;
                 var attempts = 0;
 
                 function isVisibleColor(bg) {
@@ -250,50 +242,7 @@ object WebViewManager {
                     return null;
                 }
 
-                function ensureTopLine(color) {
-                    var line = document.getElementById(topLineId);
-                    if (!line) {
-                        line = document.createElement('div');
-                        line.setAttribute('id', topLineId);
-                        line.style.position = 'fixed';
-                        line.style.top = '0';
-                        line.style.left = '0';
-                        line.style.right = '0';
-                        line.style.height = '1px';
-                        line.style.pointerEvents = 'none';
-                        line.style.zIndex = '49';
-                        document.documentElement.appendChild(line);
-                    }
-                    line.style.backgroundColor = color;
-                    return line;
-                }
-
-                function ensureCorner(color) {
-                    var corner = document.getElementById(cornerId);
-                    if (!corner) {
-                        corner = document.createElementNS(svgNS, 'svg');
-                        corner.setAttribute('id', cornerId);
-                        corner.setAttribute('viewBox', '-1.5 -1 29.5 29');
-                        corner.setAttribute('shape-rendering', 'geometricPrecision');
-                        corner.style.position = 'fixed';
-                        corner.style.top = '-1px';
-                        corner.style.width = '29.5px';
-                        corner.style.height = '29px';
-                        corner.style.pointerEvents = 'none';
-                        corner.style.zIndex = '50';
-                        corner.style.display = 'block';
-                        var path = document.createElementNS(svgNS, 'path');
-                        // Đường cong Cubic Bezier kiểu squircle (mềm mại, không gắt như cung tròn)
-                        path.setAttribute('d', 'M-1.5,-1 L28,-1 L28,0 C10,0 0,10 0,28 L-1.5,28 Z');
-                        corner.appendChild(path);
-                        document.documentElement.appendChild(corner);
-                    }
-                    var p = corner.firstChild;
-                    if (p) p.setAttribute('fill', color);
-                    return corner;
-                }
-
-                function updateCorner() {
+                function detectColor() {
                     var tab = findSidebar();
                     if (!tab) return false;
 
@@ -303,31 +252,14 @@ object WebViewManager {
                     if (window.AndroidBridge && window.AndroidBridge.onSidebarColorChanged) {
                         window.AndroidBridge.onSidebarColorChanged(bg);
                     }
-
-                    ensureTopLine(bg);
-                    var rect = tab.getBoundingClientRect();
-                    var corner = ensureCorner(bg);
-                    corner.style.left = (rect.right - 1.5) + 'px';
-
-                    if (observedTab !== tab && window.ResizeObserver) {
-                        observedTab = tab;
-                        if (resizeObs) resizeObs.disconnect();
-                        resizeObs = new ResizeObserver(function() { updateCorner(); });
-                        resizeObs.observe(tab);
-                    }
                     return true;
                 }
 
-                window.__zaloUpdateCorner = updateCorner;
-
-                if (!window.__zaloCornerResizeBound) {
-                    window.__zaloCornerResizeBound = true;
-                    window.addEventListener('resize', function() { updateCorner(); });
-                }
+                window.__zaloDetectSidebarColor = detectColor;
 
                 function poll() {
                     attempts++;
-                    var ok = updateCorner();
+                    var ok = detectColor();
                     if (!ok && attempts < 18) {
                         setTimeout(poll, 700);
                     }
