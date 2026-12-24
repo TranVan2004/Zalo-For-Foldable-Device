@@ -11,17 +11,25 @@ import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
+import android.view.View
 import android.webkit.ValueCallback
 import android.widget.FrameLayout
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.graphics.ColorUtils
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 
 class MainActivity : AppCompatActivity() {
 
     private lateinit var webViewContainer: FrameLayout
+    private lateinit var statusBarSpacer: View
+    private lateinit var navBarSpacer: View
+    private lateinit var insetsController: WindowInsetsControllerCompat
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
 
     private val fileChooserLauncher = registerForActivityResult(
@@ -52,23 +60,62 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        window.statusBarColor = Color.parseColor("#FFFFFF")
-        window.navigationBarColor = Color.parseColor("#FFFFFF")
-        val insetsController = WindowInsetsControllerCompat(window, window.decorView)
-        insetsController.isAppearanceLightStatusBars = true
-        insetsController.isAppearanceLightNavigationBars = true
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        window.statusBarColor = Color.TRANSPARENT
+        window.navigationBarColor = Color.TRANSPARENT
 
         setContentView(R.layout.activity_main)
 
         webViewContainer = findViewById(R.id.webViewContainer)
+        statusBarSpacer = findViewById(R.id.statusBarSpacer)
+        navBarSpacer = findViewById(R.id.navBarSpacer)
 
+        insetsController = WindowInsetsControllerCompat(window, window.decorView)
+        insetsController.isAppearanceLightStatusBars = false
+        insetsController.isAppearanceLightNavigationBars = true
+
+        setupSystemBarInsets()
         setupFileChooser()
         setupBackNavigation()
+
+        WebViewManager.onSidebarColorCallback = { color ->
+            statusBarSpacer.setBackgroundColor(color)
+            webViewContainer.setBackgroundColor(color)
+            // Tự đổi màu chữ/icon thanh trạng thái tùy độ sáng nền
+            insetsController.isAppearanceLightStatusBars = ColorUtils.calculateLuminance(color) > 0.5
+        }
 
         WebViewManager.attachToActivity(this, webViewContainer)
 
         requestNotificationPermissionAndStartService()
         requestIgnoreBatteryOptimization()
+    }
+
+    private fun setupSystemBarInsets() {
+        val rootView = statusBarSpacer.parent as View
+        ViewCompat.setOnApplyWindowInsetsListener(rootView) { view, windowInsets ->
+            val topInsets = windowInsets.getInsets(
+                WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.displayCutout()
+            )
+            val navInsets = windowInsets.getInsets(WindowInsetsCompat.Type.navigationBars())
+            val imeInsets = windowInsets.getInsets(WindowInsetsCompat.Type.ime())
+
+            if (statusBarSpacer.layoutParams.height != topInsets.top) {
+                statusBarSpacer.layoutParams = statusBarSpacer.layoutParams.apply {
+                    height = topInsets.top
+                }
+            }
+
+            val bottomHeight = maxOf(navInsets.bottom, imeInsets.bottom)
+            if (navBarSpacer.layoutParams.height != bottomHeight) {
+                navBarSpacer.layoutParams = navBarSpacer.layoutParams.apply {
+                    height = bottomHeight
+                }
+            }
+
+            view.setPadding(topInsets.left, 0, topInsets.right, 0)
+            windowInsets
+        }
     }
 
     private fun setupFileChooser() {
@@ -144,6 +191,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         WebViewManager.onShowFileChooserCallback = null
+        WebViewManager.onSidebarColorCallback = null
         WebViewManager.detachFromActivity(applicationContext)
         super.onDestroy()
     }
